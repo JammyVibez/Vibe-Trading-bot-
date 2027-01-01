@@ -1,0 +1,74 @@
+# Signal bot configuration. Every number here is a strategy parameter, not a secret.
+
+account:
+  equity: 10000          # account size used for position sizing
+  risk_per_trade_pct: 0.75
+  max_open_positions: 3
+  daily_loss_limit_pct: 3.0
+
+# Validated by research.py across 13 instruments. The 4h entry / 1d bias pair was the
+# only timeframe combination that stayed positive out-of-sample and at 3x real costs.
+timeframes:
+  entry: 4h              # signals fire on this timeframe
+  trend: 1d              # regime / bias comes from this one
+  history_days: 730      # 2 years of hourly data, resampled up
+
+# Per-side trading cost in basis points (fee + half-spread + slippage).
+# Deliberately pessimistic: if the edge only survives at 0 cost it is not an edge.
+costs_bps_per_side:
+  crypto: 7.0
+  fx_major: 0.6
+  fx_cross: 1.5
+  metals: 1.0
+  index: 0.6
+
+strategy:
+  ema_fast: 21
+  ema_slow: 55
+  ema_trend: 200
+  atr_period: 14
+  adx_period: 14
+  rsi_period: 14
+  breakout_lookback: 50
+  range_lookback: 100
+  stop_buffer_atr: 1.5
+  exit_mode: fixed
+  trail_atr_mult: 2.5
+  be_after_tp1: false
+  min_rr: 1.5            # reject anything that does not pay at least this at TP2
+  min_confidence: 60     # 0-100 confluence score gate
+  max_atr_percentile: 95 # do not trade blow-off volatility
+  min_atr_percentile: 8  # do not trade dead-flat volatility
+  max_bars_in_trade: 60
+  tp1_r: 1.0
+  tp2_r: 3.0
+  tp1_fraction: 0.5      # take half off at 1R, move stop to breakeven
+
+instruments:
+  # --- crypto: Binance public market data, 24/7, no API key ---
+  - {symbol: BTCUSDT,  name: "BTC/USDT",  group: crypto,   provider: binance, tick: 0.01,   digits: 2}
+  - {symbol: ETHUSDT,  name: "ETH/USDT",  group: crypto,   provider: binance, tick: 0.01,   digits: 2}
+  - {symbol: SOLUSDT,  name: "SOL/USDT",  group: crypto,   provider: binance, tick: 0.01,   digits: 2}
+  # --- gold ---
+  - {symbol: "GC=F",   name: "XAU/USD",   group: metals,   provider: yahoo,   tick: 0.10,   digits: 2}
+  # --- FX majors ---
+  - {symbol: "EURUSD=X", name: "EUR/USD", group: fx_major, provider: yahoo,   tick: 0.00001, digits: 5}
+  - {symbol: "GBPUSD=X", name: "GBP/USD", group: fx_major, provider: yahoo,   tick: 0.00001, digits: 5}
+  - {symbol: "USDJPY=X", name: "USD/JPY", group: fx_major, provider: yahoo,   tick: 0.001,  digits: 3}
+  - {symbol: "AUDUSD=X", name: "AUD/USD", group: fx_major, provider: yahoo,   tick: 0.00001, digits: 5}
+  - {symbol: "USDCAD=X", name: "USD/CAD", group: fx_major, provider: yahoo,   tick: 0.00001, digits: 5}
+  # --- high-volatility crosses ---
+  - {symbol: "GBPJPY=X", name: "GBP/JPY", group: fx_cross, provider: yahoo,   tick: 0.001,  digits: 3}
+  - {symbol: "GBPNZD=X", name: "GBP/NZD", group: fx_cross, provider: yahoo,   tick: 0.00001, digits: 5}
+  - {symbol: "EURAUD=X", name: "EUR/AUD", group: fx_cross, provider: yahoo,   tick: 0.00001, digits: 5}
+  - {symbol: "AUDJPY=X", name: "AUD/JPY", group: fx_cross, provider: yahoo,   tick: 0.001,  digits: 3}
+
+# Context-only instruments: used as a risk-regime filter, never signalled.
+context:
+  - {symbol: "^VIX", name: "VIX", provider: yahoo}
+
+telegram:
+  enabled: false
+  # export TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or paste them here
+  bot_token_env: TELEGRAM_BOT_TOKEN
+  chat_id_env: TELEGRAM_CHAT_ID

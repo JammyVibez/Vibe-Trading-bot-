@@ -24,12 +24,20 @@ COLUMNS = ["name", "close", "change", "Volatility.D", "volume",
 EXCHANGES = {
     "crypto": ["BINANCE", "BYBIT", "OKX", "COINBASE"],
     "forex": ["FX_IDC", "OANDA", "FXCM", "SAXO"],
+    "cfd": ["OANDA", "FXCM", "TVC", "CAPITALCOM"],
 }
 
 MIN_VOLUME = {"crypto": 50_000_000, "forex": 0, "cfd": 0}
 
 # Metals and energy live in TradingView's CFD universe, not its forex one.
 COMMODITY_MARKERS = ("XAU", "XAG", "GOLD", "SILVER", "OIL", "WTI", "BRENT")
+
+# Same metal, different vendor ticker. Collapse so the ranking is not 3x gold.
+COMMODITY_ALIAS = {"GOLD": "XAUUSD", "SILVER": "XAGUSD", "WTI": "USOIL"}
+
+# Bare XAU/XAG are ambiguous instruments quoted at a different scale entirely,
+# so they are excluded rather than silently mixed in with spot gold.
+AMBIGUOUS = {"XAU", "XAG", "OIL"}
 
 MAJORS = {"USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"}
 
@@ -143,6 +151,12 @@ def volatility_pairs(market: str = "crypto", limit: int = 12) -> list[dict]:
                 continue
             if base == quote_ccy:
                 continue
+        if market == "cfd":
+            if clean.upper() in AMBIGUOUS:
+                continue
+            if not any(m in clean.upper() for m in COMMODITY_MARKERS):
+                continue
+            clean = COMMODITY_ALIAS.get(clean.upper(), clean)
 
         # Collapse BTCUSDT / BTCUSDC / BTCUSD to one row, or the list is all duplicates.
         # The key is the base asset; the ticker stays the full tradable symbol.
@@ -170,10 +184,10 @@ def volatility_pairs(market: str = "crypto", limit: int = 12) -> list[dict]:
             "change_pct": _num(v.get("change")),
             "volatility_d": _num(v.get("Volatility.D")),
             "volume": _num(v.get("volume")),
-            "tv_rating": _num(v.get("Recommend.All")),
-            "tv_rsi": _num(v.get("RSI")),
-            "tv_adx": _num(v.get("ADX")),
-            "tv_atr": _num(v.get("ATR")),
+            "tv_rating": _round(v.get("Recommend.All"), 3),
+            "tv_rsi": _round(v.get("RSI"), 1),
+            "tv_adx": _round(v.get("ADX"), 1),
+            "tv_atr": _round(v.get("ATR"), 6),
             "_plain": plain,
         }
     rows = sorted(best.values(), key=lambda x: x["volatility_d"] or 0, reverse=True)[:limit]
@@ -196,3 +210,8 @@ def _num(v):
         return None if f != f else f  # drop NaN
     except (TypeError, ValueError):
         return None
+
+
+def _round(v, places: int):
+    f = _num(v)
+    return None if f is None else round(f, places)

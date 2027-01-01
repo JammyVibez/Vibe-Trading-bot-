@@ -120,6 +120,69 @@ Environment:
 The engine has no database. State is `cache/` (market data, self-healing) and `out/`
 (charts, signal JSON). Both can be deleted at any time; the next scan refetches.
 
+## Data sources
+
+Four feeds, all real, all public. Which ones a given instrument can use depends on what
+actually covers it.
+
+| source | covers | auth | notes |
+|---|---|---|---|
+| Binance | crypto | none | `data-api.binance.vision` then `api.binance.com` |
+| Bybit | crypto | none | v5 klines, paginated. **Geo-blocked in some regions at the CDN** |
+| Yahoo | FX, metals, indices | none | spot FX is fine; `GC=F` is gold *futures*, not spot |
+| TradingView | discovery + independent technicals | none | screener only, no historical OHLC |
+| Deriv | synthetic volatility indices | none | websocket; Cloudflare-blocks some hosts |
+| MT5 | whatever your broker offers | bridge token | see below |
+
+### TradingView is used for discovery, not prices
+
+TradingView has no public OHLC endpoint, so it does two jobs instead:
+
+1. **Volatility screener** (`/api/screener`). Ranks liquid pairs by TradingView's own
+   daily volatility, filtered by exchange and minimum volume. Without those filters the
+   ranking is dominated by wrapped tokens and dead pairs with absurd numbers.
+2. **Independent technical read.** `Recommend.All` is TradingView's aggregate rating on
+   a -1..+1 scale. It is a second opinion on our setups, computed by someone else.
+
+It also reaches exchanges that block this host — Bybit prices come through TradingView
+even when the Bybit API itself is unreachable.
+
+### Feed agreement
+
+`/api/sources` pulls the latest close from every feed that covers an instrument and
+reports the spread. A single stale or mis-scaled print is enough to fire a setup that
+does not exist, so disagreement is shown rather than hidden.
+
+Live example, and it caught something real:
+
+```
+XAU/USD   yahoo 3,588.90  +0.151%
+          tradingview 3,578.07  -0.151%
+```
+
+That 0.15% gap is not noise: Yahoo's `GC=F` is gold **futures**, TradingView's
+`OANDA:XAUUSD` is **spot**. Levels computed from one and traded on the other are off by
+the basis. If you trade spot gold, set `XAU/USD` to a spot symbol in `config.yaml`.
+
+Bybit and MT5 report `unavailable` here rather than substituting another feed's data.
+
+### Enabling Bybit
+
+The provider is implemented and works, but this sandbox is CloudFront-blocked:
+
+```
+Bybit unreachable for BTCUSDT 4h: blocked at the CDN before reaching the API
+```
+
+On a VPS outside the blocked region, point an instrument at it:
+
+```yaml
+- name: BTC/USDT
+  symbol: BTCUSDT
+  provider: bybit
+  group: crypto
+```
+
 ## Brokers: MetaTrader 5 and Deriv
 
 **MT5.** The `MetaTrader5` package is Windows-only and needs a logged-in terminal, so it

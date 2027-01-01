@@ -22,8 +22,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from tradebot import backtest, chart, explain, scan as scanner
+from tradebot import sources, tv
 from tradebot.config import ROOT, load_config
-from tradebot.data import CACHE
+from tradebot.data import MT5_CACHE
 from tradebot.pipeline import prepare
 
 OUT = ROOT / "out"
@@ -233,6 +234,41 @@ def api_backtest(profile: str = Query("swing"), wait: float = 25.0) -> JSONRespo
     return JSONResponse(get_backtest(profile, wait))
 
 
+@app.get("/api/screener")
+def api_screener(market: str = Query("crypto"), limit: int = Query(12, ge=1, le=40)):
+    """Liquid pairs ranked by daily volatility, straight from TradingView."""
+    if market not in ("crypto", "forex", "cfd"):
+        raise HTTPException(400, "market must be crypto, forex or cfd")
+    try:
+        pairs = tv.volatility_pairs(market, limit)
+    except Exception as exc:
+        raise HTTPException(502, f"TradingView screener unavailable: {exc}")
+    return {
+        "market": market,
+        "count": len(pairs),
+        "pairs": pairs,
+        "note": ("Ranked by TradingView's own daily volatility. TradingView does not "
+                 "publish historical OHLC, so charts for these still come from Binance, "
+                 "Bybit, Yahoo or MT5."),
+        "fetched_at": _now(),
+    }
+
+
+@app.get("/api/sources")
+def api_sources(symbol: str = Query(...), profile: str = Query("swing")):
+    """Compare the latest price from every feed that covers this instrument."""
+    cfg = load_config("config.yaml", profile)
+    try:
+        ins = cfg.instrument(symbol)
+    except KeyError:
+        raise HTTPException(404, f"unknown instrument {symbol}")
+    interval = cfg.profile()["timeframes"]["entry"]
+    try:
+        return sources.compare(cfg, ins, interval)
+    except Exception as exc:
+        raise HTTPException(502, f"source comparison failed: {exc}")
+
+
 @app.get("/api/chart")
 def api_chart(symbol: str = Query(...), profile: str = Query("swing"),
               lookback: int = 40):
@@ -333,9 +369,8 @@ async def api_ingest(payload: dict):
         df["volume"] = 0.0
     df = df[["open", "high", "low", "close", "volume"]].astype(float)
 
-    path = CACHE / f"{ins.cache_key}_{interval}.csv"
-    CACHE.mkdir(exist_ok=True)
-    df.to_csv(path)
+    MT5_CACHE.mkdir(parents=True, exist_ok=True)
+    df.to_csv(MT5_CACHE / f"{ins.cache_key}_{interval}.csv")
     _SCANS.clear()
     return {"ok": True, "symbol": ins.name, "interval": interval,
             "bars": len(df), "last": str(df.index[-1])}

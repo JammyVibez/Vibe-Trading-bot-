@@ -16,6 +16,10 @@ from .config import ROOT, Instrument
 
 CACHE = ROOT / "cache"
 CACHE.mkdir(exist_ok=True)
+# MT5 bars live apart from the shared cache: the cache is keyed by instrument, so
+# writing bridge data there would let one provider silently overwrite another's file.
+MT5_CACHE = CACHE / "mt5"
+MT5_CACHE.mkdir(exist_ok=True)
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36"
 BINANCE_HOSTS = ["https://data-api.binance.vision", "https://api.binance.com"]
@@ -84,6 +88,69 @@ def fetch_binance(ins: Instrument, interval: str, days: int) -> pd.DataFrame:
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df["trades"] = pd.to_numeric(df["trades"], errors="coerce")
     return df.set_index("ts")[OHLCV + ["trades"]].sort_index()
+
+
+# --------------------------------------------------------------------------- bybit
+BYBIT_HOSTS = ["https://api.bybit.com", "https://api.bytick.com"]
+# Bybit takes bare minute counts, not the interval names we use elsewhere
+BYBIT_INTERVAL = {"1m": "1", "5m": "5", "15m": "15", "30m": "30",
+                  "1h": "60", "2h": "120", "4h": "240", "1d": "D"}
+
+
+def fetch_bybit(ins: Instrument, interval: str, days: int) -> pd.DataFrame:
+    """Bybit public v5 klines. No key needed; some regions are CloudFront-blocked."""
+    symbol = ins.symbol.replace("/", "").replace("-", "")
+    end = datetime.now(timezone.utc)
+    start_ms = int((end - timedelta(days=days)).timestamp() * 1000)
+    cursor = int(end.timestamp() * 1000)
+
+    session = _session()
+    rows: list[list] = []
+    last_err: Exception | None = None
+    while cursor > start_ms:
+        batch = None
+        for host in BYBIT_HOSTS:
+            try:
+                resp = session.get(
+                    f"{host}/v5/market/kline",
+                    params={"category": "spot", "symbol": symbol,
+                            "interval": BYBIT_INTERVAL[interval], "end": cursor, "limit": 1000},
+                    timeout=30,
+                )
+                try:
+                    payload = resp.json()
+                except ValueError:
+                    # the CDN answers with HTML/plain text when it blocks a region
+                    raise RuntimeError(
+                        "blocked at the CDN before reaching the API (Bybit restricts "
+                        "some regions)")
+                if payload.get("retCode") != 0:
+                    raise RuntimeError(payload.get("retMsg") or "bybit error")
+                batch = payload["result"]["list"]
+                break
+            except Exception as exc:  # geo-block, rate limit, transient 5xx
+                last_err = exc
+                continue
+        if batch is None:
+            raise RuntimeError(
+                f"Bybit unreachable for {symbol} {interval}: {last_err}. It works from a "
+                f"normal network or a VPS outside the blocked region.")
+        rows.extend(batch)
+        oldest = min(int(r[0]) for r in batch)
+        if oldest >= cursor or len(batch) < 2:
+            break
+        cursor = oldest - 1
+
+    if not rows:
+        raise RuntimeError(f"Bybit returned no bars for {symbol} {interval}")
+
+    df = pd.DataFrame(rows, columns=["open_time", "open", "high", "low", "close", "volume", "turnover"])
+    df["ts"] = pd.to_datetime(df["open_time"].astype("int64"), unit="ms", utc=True)
+    for col in OHLCV:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    df = df.set_index("ts")[OHLCV].sort_index()
+    df = df[~df.index.duplicated(keep="last")]
+    return df[df.index >= pd.Timestamp(start_ms, unit="ms", tz="UTC")]
 
 
 # --------------------------------------------------------------------------- yahoo
@@ -199,7 +266,7 @@ def fetch_mt5(ins: Instrument, interval: str, days: int) -> pd.DataFrame:
     The terminal package is Windows-only and needs broker credentials, so this
     process never talks to MT5 directly. It reads whatever the bridge last sent.
     """
-    path = CACHE / f"{ins.cache_key}_{interval}.csv"
+    path = MT5_CACHE / f"{ins.cache_key}_{interval}.csv"
     if not path.exists():
         raise RuntimeError(
             f"no MT5 data for {ins.name} {interval}. Run mt5_bridge.py on the Windows "
@@ -215,8 +282,8 @@ def fetch_mt5(ins: Instrument, interval: str, days: int) -> pd.DataFrame:
 
 
 def _provider(ins: Instrument):
-    return {"binance": fetch_binance, "yahoo": fetch_yahoo, "deriv": fetch_deriv,
-            "mt5": fetch_mt5}.get(ins.provider, fetch_yahoo)
+    return {"binance": fetch_binance, "bybit": fetch_bybit, "yahoo": fetch_yahoo,
+            "deriv": fetch_deriv, "mt5": fetch_mt5}.get(ins.provider, fetch_yahoo)
 
 
 def load_candles(ins: Instrument, interval: str, days: int,

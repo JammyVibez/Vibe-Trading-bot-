@@ -3,7 +3,7 @@ const el = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
 
 const LOOKBACK = 4;
 const state = { profile: "swing", tab: "signals", profiles: [], scan: null, bt: null,
-                costs: null, validation: {} };
+                costs: null, validation: {}, market: "crypto", screener: null };
 
 const fmt = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v)) ? "–"
   : Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -111,6 +111,7 @@ function renderTab() {
   if (state.tab === "signals") renderSignals();
   if (state.tab === "backtest") renderBacktest();
   if (state.tab === "costs") renderCosts();
+  if (state.tab === "volatility") renderVolatility();
 }
 
 function renderSignals() {
@@ -189,6 +190,7 @@ async function openDetail(r) {
     <img class="d-chart" id="dChart" alt="signal chart">
     <div class="d-sec"><h4>Levels</h4></div>
     <div class="d-sec"><h4>Why this fired</h4></div>
+    <div class="d-sec"><h4>Feed agreement</h4><div id="dSources" class="srcs"><span class="muted">checking other feeds…</span></div></div>
     <div class="d-sec"><h4>Full narrative</h4><pre class="narrative" id="dText">loading…</pre></div>`;
 
   body.querySelectorAll(".d-sec")[0].appendChild(lv);
@@ -196,6 +198,8 @@ async function openDetail(r) {
 
   $("#dChart").src = `/api/chart?symbol=${encodeURIComponent(r.symbol)}&profile=${state.profile}&t=${Date.now()}`;
   $("#dChart").onerror = () => { $("#dChart").style.display = "none"; };
+
+  loadSources(r.symbol);
 
   try {
     const t = await api(`/api/explain?symbol=${encodeURIComponent(r.symbol)}&profile=${state.profile}`);
@@ -205,7 +209,102 @@ async function openDetail(r) {
   }
 }
 
+async function loadSources(symbol) {
+  const host = $("#dSources");
+  if (!host) return;
+  let d;
+  try {
+    d = await api(`/api/sources?symbol=${encodeURIComponent(symbol)}&profile=${state.profile}`);
+  } catch (e) {
+    host.innerHTML = `<span class="muted">feed check failed: ${e.message}</span>`;
+    return;
+  }
+  const chips = d.sources.map(s => {
+    if (!s.ok) return `<div class="src bad"><b>${s.source}</b><small>unavailable</small></div>`;
+    const off = Math.abs(s.diff_pct || 0);
+    const tone = off > d.threshold_pct ? "bad" : "ok";
+    return `<div class="src ${tone}"><b>${s.source}</b>
+      <small>${fmt(s.close, s.close < 10 ? 5 : 2)} <span class="${off > d.threshold_pct ? "neg" : ""}">${sign(s.diff_pct, 3)}%</span></small></div>`;
+  }).join("");
+
+  const verdict = d.agree
+    ? `<div class="src-verdict ok">Feeds agree within ${fmt(d.max_divergence_pct, 3)}%</div>`
+    : `<div class="src-verdict bad">Feeds disagree by up to ${fmt(d.max_divergence_pct, 3)}% — verify the price before acting</div>`;
+
+  host.innerHTML = `<div class="src-row">${chips}</div>${verdict}
+    <a class="tv-link" href="${d.tradingview_url}" target="_blank" rel="noopener">
+      Open live chart on TradingView ↗</a>`;
+}
+
+// ------------------------------------------------------------------ volatility
+const MARKET_LABEL = { crypto: "Crypto", forex: "FX majors", cfd: "Metals / CFD" };
+
+async function renderVolatility() {
+  const host = $("#view");
+  const pick = Object.entries(MARKET_LABEL).map(([k, v]) =>
+    `<button data-market="${k}" class="${state.market === k ? "on" : ""}">${v}</button>`).join("");
+
+  if (!state.screener) {
+    host.innerHTML = `<div class="seg">${pick}</div><div class="loading">asking TradingView…</div>`;
+    wireMarket(host);
+    try {
+      state.screener = await api(`/api/screener?market=${state.market}&limit=12`);
+    } catch (e) {
+      host.innerHTML = `<div class="seg">${pick}</div><div class="panel">screener failed: ${e.message}</div>`;
+      wireMarket(host);
+      return;
+    }
+    return renderVolatility();
+  }
+
+  const d = state.screener;
+  const rows = d.pairs.map(p => {
+    const rating = p.tv_rating === null ? "–"
+      : `<b class="${p.tv_rating > 0.1 ? "pos" : p.tv_rating < -0.1 ? "neg" : ""}">${sign(p.tv_rating, 2)}</b>`;
+    const chg = p.change_pct === null ? "–" : `<span class="${cls(p.change_pct)}">${sign(p.change_pct, 2)}%</span>`;
+    return `<tr>
+      <td><a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(p.tv_symbol)}"
+             target="_blank" rel="noopener"><b>${p.ticker}</b></a>
+          <small>${p.exchange}${p.perp ? " · perp" : ""}</small></td>
+      <td class="num">${fmt(p.price, p.price < 10 ? 5 : 2)}</td>
+      <td class="num">${chg}</td>
+      <td class="num"><b>${fmt(p.volatility_d, 2)}%</b></td>
+      <td class="num">${p.tv_adx === null ? "–" : fmt(p.tv_adx, 0)}</td>
+      <td class="num">${rating}</td>
+    </tr>`;
+  }).join("");
+
+  host.innerHTML = `
+    <div class="seg">${pick}</div>
+    <div class="panel">
+      <div class="panel-head">
+        <h3>${MARKET_LABEL[d.market]} · most volatile right now</h3>
+        <span class="muted">${d.count} pairs · TradingView, ${d.fetched_at}</span>
+      </div>
+      <table class="tbl">
+        <thead><tr><th>pair</th><th class="num">price</th><th class="num">day</th>
+          <th class="num">volatility</th><th class="num">ADX</th>
+          <th class="num" title="TradingView aggregate technical rating, -1 to +1">TV rating</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p class="muted note">${d.note}</p>
+    </div>`;
+  wireMarket(host);
+}
+
+function wireMarket(host) {
+  host.querySelectorAll(".seg button").forEach(b => {
+    b.onclick = () => {
+      if (state.market === b.dataset.market) return;
+      state.market = b.dataset.market;
+      state.screener = null;
+      renderVolatility();
+    };
+  });
+}
+
 // ------------------------------------------------------------------ backtest
+
 async function renderBacktest() {
   const host = $("#view");
   if (!state.bt) {

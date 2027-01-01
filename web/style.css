@@ -183,3 +183,42 @@ tbody tr:hover { background: var(--panel); }
 .banner.ok { background: rgba(47,191,135,.07); border: 1px solid rgba(47,191,135,.22); color: #a9d9c6; }
 .banner.bad { background: rgba(242,85,90,.07); border: 1px solid rgba(242,85,90,.24); color: #e8b4b6; }
 .banner b { color: var(--fg); }
+
+/* --- volatility tab --- */
+.seg { display: flex; gap: 6px; margin: 0 0 14px; }
+.seg button { background: var(--bg-soft, #16181d); border: 1px solid var(--line, #262a33);
+  color: var(--fg-dim, #9aa3b2); padding: 6px 14px; border-radius: 7px; cursor: pointer;
+  font-size: 13px; font-family: inherit; }
+.seg button.on { background: var(--accent, #3b82f6); border-color: var(--accent, #3b82f6);
+  color: #fff; }
+.panel-head { display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; margin-bottom: 12px; }
+.panel-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.muted { color: var(--fg-faint, #6b7280); font-size: 12px; }
+.note { margin: 12px 0 0; line-height: 1.5; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th { text-align: left; font-weight: 500; color: var(--fg-faint, #6b7280);
+  font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+  padding: 0 8px 8px; border-bottom: 1px solid var(--line, #262a33); }
+.tbl td { padding: 9px 8px; border-bottom: 1px solid var(--line, #1c1f26); }
+.tbl td small { display: block; color: var(--fg-faint, #6b7280); font-size: 11px; }
+.tbl a { color: inherit; text-decoration: none; }
+.tbl a:hover b { color: var(--accent, #3b82f6); }
+.tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* --- feed agreement --- */
+.srcs { display: flex; flex-direction: column; gap: 10px; }
+.src-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.src { border: 1px solid var(--line, #262a33); border-radius: 8px; padding: 7px 11px;
+  min-width: 104px; background: var(--bg-soft, #16181d); }
+.src b { display: block; font-size: 12px; font-weight: 600; text-transform: capitalize; }
+.src small { color: var(--fg-dim, #9aa3b2); font-size: 11px;
+  font-variant-numeric: tabular-nums; }
+.src.ok { border-color: #1f4d33; }
+.src.bad { border-color: #5a2530; }
+.src.bad b { color: #ef4444; }
+.src-verdict { font-size: 12px; padding: 7px 11px; border-radius: 7px; }
+.src-verdict.ok { background: #10251a; color: #4ade80; }
+.src-verdict.bad { background: #2a1216; color: #f87171; }
+.tv-link { font-size: 12px; color: var(--accent, #3b82f6); text-decoration: none; }
+.tv-link:hover { text-decoration: underline; }

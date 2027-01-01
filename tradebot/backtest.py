@@ -172,12 +172,12 @@ def _simulate(df: pd.DataFrame, sig: Signal, p: dict, cost_bps: float) -> Trade 
 
 
 def run(df: pd.DataFrame, p: dict, cost_bps: float, symbol: str,
-        cooldown: int = 12) -> BacktestResult:
+        cooldown: int | None = None, profile: str = "") -> BacktestResult:
     from .strategy import scan
 
     trades: list[Trade] = []
     busy_until = None
-    for sig in scan(df, p, symbol, cooldown):
+    for sig in scan(df, p, symbol, cooldown, cost_bps=cost_bps, profile=profile):
         if busy_until is not None and sig.time < busy_until:
             continue  # one position per instrument, no pyramiding
         tr = _simulate(df, sig, p, cost_bps)

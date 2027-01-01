@@ -74,6 +74,21 @@ def swing_points(df: pd.DataFrame, left: int = 2, right: int = 2) -> pd.DataFram
     return pd.DataFrame({"pivot_high": ph, "pivot_low": pl}, index=df.index)
 
 
+def session_vwap(df: pd.DataFrame) -> pd.Series:
+    """VWAP anchored to each UTC day. Falls back to an equal-weight TWAP when the
+    feed carries no volume (Yahoo FX), so the feature still exists and still means
+    'average traded price today'."""
+    typical = (df["high"] + df["low"] + df["close"]) / 3.0
+    vol = df["volume"].fillna(0.0)
+    if float(vol.abs().sum()) <= 0:
+        vol = pd.Series(1.0, index=df.index)
+    day = df.index.tz_convert("UTC").date if df.index.tz else df.index.date
+    grp = pd.Series(day, index=df.index)
+    pv = (typical * vol).groupby(grp).cumsum()
+    vv = vol.groupby(grp).cumsum().replace(0, np.nan)
+    return pv / vv
+
+
 def enrich(df: pd.DataFrame, p: dict) -> pd.DataFrame:
     """Attach every feature the strategy needs. All causal."""
     out = df.copy()
@@ -92,6 +107,22 @@ def enrich(df: pd.DataFrame, p: dict) -> pd.DataFrame:
     out["range_lo"] = out["low"].rolling(p["range_lookback"], min_periods=20).min()
     out["hh20"] = out["high"].rolling(20, min_periods=10).max()
     out["ll20"] = out["low"].rolling(20, min_periods=10).min()
+    out["hh20_prev"] = out["high"].rolling(20, min_periods=10).max().shift(1)
+    out["ll20_prev"] = out["low"].rolling(20, min_periods=10).min().shift(1)
+    out["vwap"] = session_vwap(out)
+    out["vwap_dist"] = (out["close"] - out["vwap"]) / out["atr"].replace(0, np.nan)
+    out["atr_ratio"] = out["atr"] / out["atr"].rolling(50, min_periods=20).mean()
+
+    # Opening range: high/low of the 07:00-08:00 UTC bars, held for the rest of the
+    # UTC day. This is the London open range used by the session breakout setup.
+    idx = out.index.tz_convert("UTC") if out.index.tz else out.index
+    day = pd.Series(idx.date, index=out.index)
+    in_or = (idx.hour == 7)
+    or_hi = out["high"].where(in_or).groupby(day).transform("max")
+    or_lo = out["low"].where(in_or).groupby(day).transform("min")
+    out["or_high"] = or_hi.groupby(day).ffill()
+    out["or_low"] = or_lo.groupby(day).ffill()
+    out["utc_hour"] = idx.hour
     out["body"] = (out["close"] - out["open"]).abs()
     out["candle_range"] = (out["high"] - out["low"]).replace(0, np.nan)
     out["upper_wick"] = out["high"] - out[["open", "close"]].max(axis=1)

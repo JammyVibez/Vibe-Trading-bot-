@@ -25,7 +25,7 @@ OUT = ROOT / "out"
 
 
 def cmd_scan(args) -> int:
-    cfg = load_config()
+    cfg = load_config(profile=args.profile)
     rows = scanner.scan(cfg, days=args.days, refresh_hours=args.refresh,
                         lookback=args.lookback, charts=not args.no_charts,
                         send=args.telegram, only=args.symbol)
@@ -41,7 +41,7 @@ def cmd_scan(args) -> int:
 
 
 def cmd_backtest(args) -> int:
-    cfg = load_config()
+    cfg = load_config(profile=args.profile)
     p = dict(cfg.strategy)
     trades, per = [], {}
     for ins in cfg.instruments:
@@ -97,7 +97,7 @@ def cmd_backtest(args) -> int:
 
 
 def cmd_chart(args) -> int:
-    cfg = load_config()
+    cfg = load_config(profile=args.profile)
     ins = cfg.instrument(args.symbol)
     df, _ = prepare(cfg, ins, days=args.days, refresh_hours=args.refresh)
     sig = latest(df, cfg.strategy, ins.name, lookback=args.lookback)
@@ -117,7 +117,7 @@ def cmd_loop(args) -> int:
     import time
     from datetime import datetime, timezone
 
-    cfg = load_config()
+    cfg = load_config(profile=args.profile)
     tf = cfg.timeframes["entry"]
     step = {"1h": 3600, "4h": 14400, "1d": 86400}[tf]
     print(f"looping every {args.interval}s on {tf} bars - ctrl-c to stop")
@@ -154,6 +154,8 @@ def main() -> int:
 
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--days", type=int, default=None, help="history depth")
+    common.add_argument("--profile", default=None,
+                        help="swing (4h/1d, validated), scalp (15m/1h), scalp5m (5m/15m)")
     common.add_argument("--refresh", type=float, default=1.0,
                         help="cache freshness in hours (0 forces refetch)")
 

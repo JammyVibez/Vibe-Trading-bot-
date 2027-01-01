@@ -20,7 +20,17 @@ CACHE.mkdir(exist_ok=True)
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36"
 BINANCE_HOSTS = ["https://data-api.binance.vision", "https://api.binance.com"]
 OHLCV = ["open", "high", "low", "close", "volume"]
-INTERVAL_MS = {"1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}
+INTERVAL_MS = {
+    "1m": 60_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000,
+    "1h": 3_600_000, "2h": 7_200_000, "4h": 14_400_000, "1d": 86_400_000,
+}
+# pandas wants offsets, not broker interval names
+PANDAS_FREQ = {"1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min",
+               "1h": "1h", "2h": "2h", "4h": "4h", "1d": "1D"}
+
+
+def tf_delta(interval: str) -> pd.Timedelta:
+    return pd.Timedelta(milliseconds=INTERVAL_MS[interval])
 
 
 def _session() -> requests.Session:
@@ -108,7 +118,7 @@ def fetch_yahoo(ins: Instrument, interval: str, days: int) -> pd.DataFrame:
 
 # --------------------------------------------------------------------------- public API
 def resample(df: pd.DataFrame, rule: str) -> pd.DataFrame:
-    out = df.resample(rule, label="left", closed="left").agg({
+    out = df.resample(PANDAS_FREQ.get(rule, rule), label="left", closed="left").agg({
         "open": "first", "high": "max", "low": "min",
         "close": "last", "volume": "sum",
     })
@@ -119,11 +129,94 @@ def drop_incomplete(df: pd.DataFrame, interval: str) -> pd.DataFrame:
     """Remove the currently-forming candle so no signal ever peeks at a live bar."""
     if df.empty:
         return df
-    step = pd.Timedelta(milliseconds=INTERVAL_MS[interval])
+    step = tf_delta(interval)
     now = pd.Timestamp(datetime.now(timezone.utc))
     if now - df.index[-1] < step:
         return df.iloc[:-1]
     return df
+
+
+def fetch_deriv(ins: Instrument, interval: str, days: int) -> pd.DataFrame:
+    """Deriv public market data over WebSocket.
+
+    Uses app_id 1089 (Deriv's public demo id) and ticks_history, so no account or
+    token is needed. Deriv caps a single response at 5000 candles; we page backwards
+    with `end` until the requested window is covered.
+    """
+    import asyncio
+    import json
+
+    import websockets
+
+    granularity = INTERVAL_MS[interval] // 1000
+    want = int(days * 86400 / granularity)
+    uri = "wss://ws.derivws.com/websockets/v3?app_id=1089"
+
+    async def _fetch() -> list[dict]:
+        candles: list[dict] = []
+        end = "latest"
+        async with websockets.connect(uri, open_timeout=25) as ws:
+            while len(candles) < want:
+                req = {"ticks_history": ins.symbol, "adjust_start_time": 1,
+                       "count": min(5000, want - len(candles)), "end": end,
+                       "granularity": granularity, "style": "candles"}
+                await ws.send(json.dumps(req))
+                msg = json.loads(await ws.recv())
+                if "error" in msg:
+                    raise RuntimeError(msg["error"].get("message", "deriv error"))
+                batch = msg.get("candles") or []
+                if not batch:
+                    break
+                candles = batch + candles
+                end = str(batch[0]["epoch"] - 1)
+                if len(batch) < 5000:
+                    break
+        return candles
+
+    try:
+        raw = asyncio.run(_fetch())
+    except Exception as exc:
+        msg = str(exc)
+        if "530" in msg or "handshake" in msg.lower():
+            raise RuntimeError(
+                "Deriv feed unreachable from this host (Cloudflare 530 on "
+                "ws.derivws.com). It works from a normal network - run the bot "
+                "where outbound WebSockets to Deriv are allowed.") from None
+        raise
+    if not raw:
+        raise RuntimeError(f"deriv returned no candles for {ins.symbol}")
+    df = pd.DataFrame(raw)
+    df["ts"] = pd.to_datetime(df["epoch"], unit="s", utc=True)
+    for col in ("open", "high", "low", "close"):
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    df["volume"] = 0.0
+    return df.set_index("ts")[OHLCV].sort_index()
+
+
+def fetch_mt5(ins: Instrument, interval: str, days: int) -> pd.DataFrame:
+    """MT5 bars are pushed in by mt5_bridge.py on the user's Windows machine.
+
+    The terminal package is Windows-only and needs broker credentials, so this
+    process never talks to MT5 directly. It reads whatever the bridge last sent.
+    """
+    path = CACHE / f"{ins.cache_key}_{interval}.csv"
+    if not path.exists():
+        raise RuntimeError(
+            f"no MT5 data for {ins.name} {interval}. Run mt5_bridge.py on the Windows "
+            f"machine that has MetaTrader 5 open, pointing it at this server.")
+    age_h = (time.time() - path.stat().st_mtime) / 3600
+    if age_h > 6:
+        raise RuntimeError(
+            f"MT5 data for {ins.name} {interval} is {age_h:.1f}h old. "
+            f"Check that mt5_bridge.py is still running.")
+    df = pd.read_csv(path, index_col=0, parse_dates=True)
+    df.index = pd.to_datetime(df.index, utc=True)
+    return df.sort_index()
+
+
+def _provider(ins: Instrument):
+    return {"binance": fetch_binance, "yahoo": fetch_yahoo, "deriv": fetch_deriv,
+            "mt5": fetch_mt5}.get(ins.provider, fetch_yahoo)
 
 
 def load_candles(ins: Instrument, interval: str, days: int,
@@ -135,7 +228,7 @@ def load_candles(ins: Instrument, interval: str, days: int,
         df = pd.read_csv(path, index_col=0, parse_dates=True)
         df.index = pd.to_datetime(df.index, utc=True)
     else:
-        df = (fetch_binance if ins.provider == "binance" else fetch_yahoo)(ins, interval, days)
+        df = _provider(ins)(ins, interval, days)
         df.to_csv(path)
     return drop_incomplete(df, interval)
 

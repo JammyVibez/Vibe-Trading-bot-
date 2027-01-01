@@ -48,7 +48,8 @@ def align_to_entry(regime: pd.DataFrame, entry_index: pd.DatetimeIndex,
     A 4h candle labelled 00:00 is only usable once 04:00 arrives, so we shift the
     regime index forward by one trend bar before the as-of join.
     """
-    step = pd.Timedelta(trend_tf)
+    from .data import tf_delta
+    step = tf_delta(trend_tf)
     right = regime[["regime", "regime_age", "adx", "atr_pct", "close", "ema_trend"]].copy()
     right.index = right.index + step
     right = right.sort_index()

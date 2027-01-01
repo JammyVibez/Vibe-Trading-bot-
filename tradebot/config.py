@@ -1,4 +1,9 @@
-"""Config loading."""
+"""Config loading with profiles.
+
+A profile bundles a timeframe pair with the strategy parameters and the setup list
+that are allowed to fire on it. `swing` runs 4h/1d, `scalp` runs 15m/1h. The same
+engine and the same risk code serve both.
+"""
 from __future__ import annotations
 
 import os
@@ -19,6 +24,7 @@ class Instrument:
     group: str = "context"
     tick: float = 0.00001
     digits: int = 5
+    mt5_symbol: str = ""
 
     @property
     def cache_key(self) -> str:
@@ -30,9 +36,23 @@ class Config:
     raw: dict[str, Any]
     instruments: list[Instrument] = field(default_factory=list)
     context: list[Instrument] = field(default_factory=list)
+    active_profile: str = "swing"
 
     def __getitem__(self, key: str) -> Any:
         return self.raw[key]
+
+    def profile_names(self) -> list[str]:
+        return list(self.raw["profiles"].keys())
+
+    def profile(self, name: str | None = None) -> dict[str, Any]:
+        name = name or self.active_profile
+        try:
+            return self.raw["profiles"][name]
+        except KeyError:
+            raise KeyError(f"unknown profile {name!r}; have {self.profile_names()}")
+
+    def with_profile(self, name: str) -> "Config":
+        return Config(self.raw, self.instruments, self.context, name)
 
     @property
     def account(self) -> dict[str, Any]:
@@ -40,11 +60,11 @@ class Config:
 
     @property
     def strategy(self) -> dict[str, Any]:
-        return self.raw["strategy"]
+        return self.profile()["strategy"]
 
     @property
     def timeframes(self) -> dict[str, Any]:
-        return self.raw["timeframes"]
+        return self.profile()["timeframes"]
 
     def cost_bps(self, group: str) -> float:
         return float(self.raw["costs_bps_per_side"].get(group, 5.0))
@@ -55,16 +75,22 @@ class Config:
                 return ins
         raise KeyError(symbol)
 
+    def tradeable(self, profile: str | None = None) -> list[Instrument]:
+        """Instruments excluding context-only series."""
+        return list(self.instruments)
+
 
 def _parse(items: list[dict]) -> list[Instrument]:
     return [Instrument(**item) for item in items]
 
 
-def load_config(path: str | os.PathLike = ROOT / "config.yaml") -> Config:
+def load_config(path: str | os.PathLike = ROOT / "config.yaml",
+                profile: str | None = None) -> Config:
     with open(path) as fh:
         raw = yaml.safe_load(fh)
     return Config(
         raw=raw,
         instruments=_parse(raw["instruments"]),
         context=_parse(raw.get("context", [])),
+        active_profile=profile or raw.get("default_profile", "swing"),
     )

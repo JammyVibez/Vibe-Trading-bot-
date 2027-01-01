@@ -1,74 +1,153 @@
-# Signal bot configuration. Every number here is a strategy parameter, not a secret.
+# Signal bot configuration.
+#
+# Two profiles run the same engine at different speeds:
+#   swing - 4h entries, 1d bias.  Validated over 2 years: +0.090R/trade.
+#   scalp - 15m entries, 1h bias. Trades both directions, tighter stops.
+#   scalp5m - 5m entries. Only enabled on instruments where cost allows it.
+#
+# The cost gate (max_cost_pct_of_r) disables any instrument/timeframe where the
+# round-trip cost eats more than that share of 1R. Measured drag: 5m on FX majors
+# is 27-40% of 1R, which no entry logic survives. Do not "fix" this by widening
+# the gate - fix it by trading a wider timeframe or a tighter-spread instrument.
+
+default_profile: swing
 
 account:
-  equity: 10000          # account size used for position sizing
+  equity: 10000
   risk_per_trade_pct: 0.75
   max_open_positions: 3
   daily_loss_limit_pct: 3.0
 
-# Validated by research.py across 13 instruments. The 4h entry / 1d bias pair was the
-# only timeframe combination that stayed positive out-of-sample and at 3x real costs.
-timeframes:
-  entry: 4h              # signals fire on this timeframe
-  trend: 1d              # regime / bias comes from this one
-  history_days: 730      # 2 years of hourly data, resampled up
-
-# Per-side trading cost in basis points (fee + half-spread + slippage).
-# Deliberately pessimistic: if the edge only survives at 0 cost it is not an edge.
+# Per-side cost in basis points: commission + half-spread + slippage.
+# Replace these with YOUR broker's real numbers - they decide whether an edge exists.
 costs_bps_per_side:
   crypto: 7.0
   fx_major: 0.6
   fx_cross: 1.5
   metals: 1.0
   index: 0.6
+  deriv_synthetic: 3.0
 
-strategy:
-  ema_fast: 21
-  ema_slow: 55
-  ema_trend: 200
-  atr_period: 14
-  adx_period: 14
-  rsi_period: 14
-  breakout_lookback: 50
-  range_lookback: 100
-  stop_buffer_atr: 1.5
-  exit_mode: fixed
-  trail_atr_mult: 2.5
-  be_after_tp1: false
-  min_rr: 1.5            # reject anything that does not pay at least this at TP2
-  min_confidence: 60     # 0-100 confluence score gate
-  max_atr_percentile: 95 # do not trade blow-off volatility
-  min_atr_percentile: 8  # do not trade dead-flat volatility
-  max_bars_in_trade: 60
-  tp1_r: 1.0
-  tp2_r: 3.0
-  tp1_fraction: 0.5      # take half off at 1R, move stop to breakeven
+profiles:
+  swing:
+    timeframes: {entry: 4h, trend: 1d, history_days: 730}
+    strategy:
+      setups: [TREND_PULLBACK, BREAKOUT_RETEST, RANGE_FADE]
+      ema_fast: 21
+      ema_slow: 55
+      ema_trend: 200
+      atr_period: 14
+      adx_period: 14
+      rsi_period: 14
+      breakout_lookback: 50
+      range_lookback: 100
+      stop_buffer_atr: 1.5
+      exit_mode: fixed
+      trail_atr_mult: 2.5
+      be_after_tp1: false
+      tp1_r: 1.0
+      tp2_r: 3.0
+      tp1_fraction: 0.5
+      min_rr: 1.5
+      min_confidence: 60
+      max_atr_percentile: 95
+      min_atr_percentile: 8
+      max_bars_in_trade: 60
+      max_cost_pct_of_r: 20
+      cooldown_bars: 12
+
+  scalp:
+    timeframes: {entry: 15m, trend: 1h, history_days: 60}
+    strategy:
+      setups: [MOMENTUM_IGNITION, VWAP_REVERSION, LIQUIDITY_SWEEP]
+      ema_fast: 21
+      ema_slow: 55
+      ema_trend: 200
+      atr_period: 14
+      adx_period: 14
+      rsi_period: 14
+      breakout_lookback: 20
+      range_lookback: 60
+      stop_buffer_atr: 1.0
+      exit_mode: fixed
+      trail_atr_mult: 1.5
+      be_after_tp1: true
+      tp1_r: 1.0
+      tp2_r: 2.0
+      tp1_fraction: 0.5
+      min_rr: 1.4
+      min_confidence: 55
+      max_atr_percentile: 96
+      min_atr_percentile: 5
+      max_bars_in_trade: 32
+      max_cost_pct_of_r: 18
+      cooldown_bars: 4
+      vwap_stretch_atr: 2.0
+
+  scalp5m:
+    timeframes: {entry: 5m, trend: 15m, history_days: 60}
+    strategy:
+      setups: [MOMENTUM_IGNITION, VWAP_REVERSION, LIQUIDITY_SWEEP]
+      ema_fast: 21
+      ema_slow: 55
+      ema_trend: 200
+      atr_period: 14
+      adx_period: 14
+      rsi_period: 14
+      breakout_lookback: 20
+      range_lookback: 60
+      stop_buffer_atr: 1.0
+      exit_mode: fixed
+      trail_atr_mult: 1.5
+      be_after_tp1: true
+      tp1_r: 1.0
+      tp2_r: 2.0
+      tp1_fraction: 0.5
+      min_rr: 1.4
+      min_confidence: 55
+      max_atr_percentile: 96
+      min_atr_percentile: 5
+      max_bars_in_trade: 40
+      max_cost_pct_of_r: 18
+      cooldown_bars: 6
+      vwap_stretch_atr: 2.0
 
 instruments:
   # --- crypto: Binance public market data, 24/7, no API key ---
-  - {symbol: BTCUSDT,  name: "BTC/USDT",  group: crypto,   provider: binance, tick: 0.01,   digits: 2}
-  - {symbol: ETHUSDT,  name: "ETH/USDT",  group: crypto,   provider: binance, tick: 0.01,   digits: 2}
-  - {symbol: SOLUSDT,  name: "SOL/USDT",  group: crypto,   provider: binance, tick: 0.01,   digits: 2}
+  - {symbol: BTCUSDT,  name: "BTC/USDT",  group: crypto,   provider: binance, tick: 0.01,    digits: 2}
+  - {symbol: ETHUSDT,  name: "ETH/USDT",  group: crypto,   provider: binance, tick: 0.01,    digits: 2}
+  - {symbol: SOLUSDT,  name: "SOL/USDT",  group: crypto,   provider: binance, tick: 0.01,    digits: 2}
   # --- gold ---
-  - {symbol: "GC=F",   name: "XAU/USD",   group: metals,   provider: yahoo,   tick: 0.10,   digits: 2}
+  - {symbol: "GC=F",   name: "XAU/USD",   group: metals,   provider: yahoo,   tick: 0.10,    digits: 2}
+  # --- MetaTrader 5 (opt-in) ---
+  # Set provider: mt5 and mt5_symbol to your broker's exact symbol name, then run
+  # mt5_bridge.py on the Windows machine that has the terminal open. The engine reads
+  # whatever the bridge pushes to /api/ingest and treats it like any other feed.
+  # - {symbol: XAUUSD, name: "XAU/USD (MT5)", group: metals, provider: mt5, mt5_symbol: XAUUSD, tick: 0.01, digits: 2}
+
   # --- FX majors ---
   - {symbol: "EURUSD=X", name: "EUR/USD", group: fx_major, provider: yahoo,   tick: 0.00001, digits: 5}
   - {symbol: "GBPUSD=X", name: "GBP/USD", group: fx_major, provider: yahoo,   tick: 0.00001, digits: 5}
-  - {symbol: "USDJPY=X", name: "USD/JPY", group: fx_major, provider: yahoo,   tick: 0.001,  digits: 3}
+  - {symbol: "USDJPY=X", name: "USD/JPY", group: fx_major, provider: yahoo,   tick: 0.001,   digits: 3}
   - {symbol: "AUDUSD=X", name: "AUD/USD", group: fx_major, provider: yahoo,   tick: 0.00001, digits: 5}
   - {symbol: "USDCAD=X", name: "USD/CAD", group: fx_major, provider: yahoo,   tick: 0.00001, digits: 5}
   # --- high-volatility crosses ---
-  - {symbol: "GBPJPY=X", name: "GBP/JPY", group: fx_cross, provider: yahoo,   tick: 0.001,  digits: 3}
+  - {symbol: "GBPJPY=X", name: "GBP/JPY", group: fx_cross, provider: yahoo,   tick: 0.001,   digits: 3}
   - {symbol: "GBPNZD=X", name: "GBP/NZD", group: fx_cross, provider: yahoo,   tick: 0.00001, digits: 5}
   - {symbol: "EURAUD=X", name: "EUR/AUD", group: fx_cross, provider: yahoo,   tick: 0.00001, digits: 5}
-  - {symbol: "AUDJPY=X", name: "AUD/JPY", group: fx_cross, provider: yahoo,   tick: 0.001,  digits: 3}
+  - {symbol: "AUDJPY=X", name: "AUD/JPY", group: fx_cross, provider: yahoo,   tick: 0.001,   digits: 3}
+  # --- Deriv synthetic indices: 24/7, no sessions, ideal for scalping ---
+  # Live only where ws.derivws.com is reachable. Historical candles come from the
+  # same ticks_history endpoint, so backtests use real Deriv prices, not synthetic ones.
+  - {symbol: R_100,    name: "Volatility 100",   group: deriv_synthetic, provider: deriv, tick: 0.01, digits: 2}
+  - {symbol: R_75,     name: "Volatility 75",    group: deriv_synthetic, provider: deriv, tick: 0.0001, digits: 4}
+  - {symbol: R_50,     name: "Volatility 50",    group: deriv_synthetic, provider: deriv, tick: 0.0001, digits: 4}
+  - {symbol: 1HZ100V,  name: "Volatility 100 (1s)", group: deriv_synthetic, provider: deriv, tick: 0.01, digits: 2}
 
-# Context-only instruments: used as a risk-regime filter, never signalled.
 context:
   - {symbol: "^VIX", name: "VIX", provider: yahoo}
 
 telegram:
   enabled: false
-  # export TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or paste them here
   bot_token_env: TELEGRAM_BOT_TOKEN
   chat_id_env: TELEGRAM_CHAT_ID

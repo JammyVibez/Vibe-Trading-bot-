@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal Desk</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header>
+  <div class="brand"><b>Signal Desk</b><span>multi-market</span></div>
+  <div class="profiles" id="profiles"></div>
+  <div class="spacer"></div>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">starting…</span></div>
+  <button class="drawer-close" id="refreshBtn" style="position:static" title="refresh">⟳</button>
+</header>
+
+<div class="summary" id="summary"></div>
+
+<main>
+  <div class="tabs">
+    <button data-tab="signals" class="on">Signals</button>
+    <button data-tab="backtest">Backtest</button>
+    <button data-tab="costs">Cost gate</button>
+  </div>
+  <div id="banner"></div>
+  <div id="view"><div class="loading">loading…</div></div>
+</main>
+
+<div class="drawer" id="drawer">
+  <div class="drawer-inner">
+    <button class="drawer-close" id="drawerClose">✕</button>
+    <div id="drawerBody"></div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

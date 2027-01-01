@@ -10,7 +10,7 @@ import pandas as pd
 from . import chart, explain, notify
 from .config import ROOT, Config, Instrument
 from .pipeline import prepare
-from .strategy import Signal, latest
+from .strategy import Signal, latest, ordinal
 
 OUT = ROOT / "out"
 
@@ -19,6 +19,7 @@ OUT = ROOT / "out"
 class ScanRow:
     instrument: Instrument
     signal: Signal | None = None
+    profile: str = ""
     regime: str = ""
     adx: float = 0.0
     atr_pct: float = 0.0
@@ -26,6 +27,7 @@ class ScanRow:
     note: str = ""
     chart_path: Path | None = None
     error: str = ""
+    bars_ago: int = 0
 
 
 def _last_state(df: pd.DataFrame) -> dict:
@@ -55,15 +57,18 @@ def scan(cfg: Config, days: int | None = None, refresh_hours: float = 1.0,
             continue
 
         st = _last_state(df)
-        row = ScanRow(ins, regime=st["regime"], adx=st["adx"],
-                      atr_pct=st["atr_pct"], close=st["close"])
-        sig = latest(df, cfg.strategy, ins.name, lookback=lookback)
+        row = ScanRow(ins, profile=cfg.active_profile, regime=st["regime"],
+                      adx=st["adx"], atr_pct=st["atr_pct"], close=st["close"])
+        sig = latest(df, cfg.strategy, ins.name, lookback=lookback,
+                     cost_bps=cfg.cost_bps(ins.group),
+                     profile=cfg.active_profile)
         if sig is None:
             row.note = _why_not(st, cfg)
             rows.append(row)
             continue
 
         row.signal = sig
+        row.bars_ago = int(len(df) - 1 - sig.index)
         if charts:
             try:
                 row.chart_path = chart.render(
@@ -87,9 +92,9 @@ def _why_not(st: dict, cfg: Config) -> str:
     p = cfg.strategy
     reg = st["regime"]
     if st["atr_pct"] > p["max_atr_percentile"]:
-        return f"volatility at {st['atr_pct']:.0f}th percentile - too extreme to enter"
+        return f"volatility at the {ordinal(st['atr_pct'])} percentile - too extreme to enter"
     if st["atr_pct"] < p["min_atr_percentile"]:
-        return f"volatility at {st['atr_pct']:.0f}th percentile - dead flat, no move to catch"
+        return f"volatility at the {ordinal(st['atr_pct'])} percentile - dead flat, no move to catch"
     if reg == "CHOP":
         return "regime is CHOP - no trend, no range, so every setup is disabled"
     return f"regime {reg}, but no setup trigger on the last bar"

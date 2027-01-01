@@ -145,23 +145,32 @@ function card(r) {
     return c;
   }
   if (!s) {
-    c.appendChild(el("div", "no-sig",
-      `<b style="color:var(--fg-dim)">${r.regime || "—"}</b> · ADX ${fmt(r.adx, 1)} · vol ${fmt(r.atr_pct, 0)}th<br>${r.note || ""}`));
+    c.appendChild(el("div", "no-sig", `<b>${r.regime || "—"}</b><br>${r.note || ""}`));
+    c.appendChild(el("div", "card-foot",
+      `<span>ADX <b>${fmt(r.adx, 1)}</b></span><span>VOL <b>${fmt(r.atr_pct, 0)}</b>th</span>`));
     return c;
   }
 
-  c.appendChild(el("div", "setup-tag", `${s.setup} · ${r.bars_ago === 0 ? "closed this bar" : r.bars_ago + " bars ago"}`));
+  c.appendChild(el("div", "setup-tag",
+    `${s.setup} · ${r.bars_ago === 0 ? "closed this bar" : r.bars_ago + " bars ago"}`));
+
   const lv = el("div", "levels");
   [["entry", fmt(s.entry, d)], ["stop", fmt(s.sl, d)],
    ["tp1", fmt(s.tp1, d)], ["tp2", fmt(s.tp2, d)],
    ["r:r", fmt(s.rr_tp2, 2) + "R"], ["cost", fmt(s.cost_pct_of_r, 1) + "% of 1R"]]
-    .forEach(([k, v]) => lv.appendChild(el("div", "", `<span>${k}</span><b>${v}</b>`)));
+    .forEach(([k, v]) => lv.appendChild(el("div", "", `<span>${k}</span><i></i><b>${v}</b>`)));
   c.appendChild(lv);
 
+  // segmented meter reads like an instrument gauge rather than a progress bar
+  const SEGS = 12, filled = Math.round(s.confidence / 100 * SEGS);
+  const bar = el("div", "conf-bar");
+  for (let i = 0; i < SEGS; i++) {
+    bar.appendChild(el("div", "conf-seg" + (i < filled ? " fill" : "") + (filled >= 10 ? " hi" : "")));
+  }
   const conf = el("div", "conf");
-  conf.appendChild(el("div", "conf-bar", `<div class="conf-fill" style="width:${s.confidence}%"></div>`));
+  conf.appendChild(bar);
   conf.appendChild(el("div", "conf-row",
-    `<span>confidence ${s.confidence}/100</span><span>${s.reasons.length} confluences</span>`));
+    `<span>confidence <b>${s.confidence}</b>/100</span><span><b>${s.reasons.length}</b> confluences</span>`));
   c.appendChild(conf);
 
   c.onclick = () => openDetail(r);
@@ -377,16 +386,16 @@ function drawEquity(curve) {
   const line = curve.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.r).toFixed(1)}`).join("");
   const zero = y(0);
   host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
-    <line x1="${P}" y1="${zero}" x2="${W - P}" y2="${zero}" stroke="#1e2632" stroke-dasharray="3 4"/>
+    <line x1="${P}" y1="${zero}" x2="${W - P}" y2="${zero}" stroke="#23292c" stroke-dasharray="3 4"/>
     <path d="${line} L${x(curve.length - 1)},${zero} L${x(0)},${zero} Z" fill="url(#g)" opacity=".18"/>
     <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#4c8dff"/><stop offset="100%" stop-color="#4c8dff" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#ffb020"/><stop offset="100%" stop-color="#ffb020" stop-opacity="0"/>
     </linearGradient></defs>
-    <path d="${line}" fill="none" stroke="#4c8dff" stroke-width="1.8"/>
-    <text x="${P}" y="${H - 6}" fill="#5a6577" font-size="10" font-family="monospace">${curve[0].t}</text>
-    <text x="${W - P}" y="${H - 6}" fill="#5a6577" font-size="10" font-family="monospace" text-anchor="end">${curve[curve.length - 1].t}</text>
-    <text x="${W - P}" y="${y(hi) + 4}" fill="#5a6577" font-size="10" font-family="monospace" text-anchor="end">${fmt(hi, 1)}R</text>
-    <text x="${W - P}" y="${y(lo) - 2}" fill="#5a6577" font-size="10" font-family="monospace" text-anchor="end">${fmt(lo, 1)}R</text>
+    <path d="${line}" fill="none" stroke="#ffb020" stroke-width="1.6" stroke-linejoin="round"/>
+    <text x="${P}" y="${H - 6}" fill="#5b666c" font-size="9.5" font-family="monospace">${curve[0].t}</text>
+    <text x="${W - P}" y="${H - 6}" fill="#5b666c" font-size="9.5" font-family="monospace" text-anchor="end">${curve[curve.length - 1].t}</text>
+    <text x="${W - P}" y="${y(hi) + 4}" fill="#5b666c" font-size="9.5" font-family="monospace" text-anchor="end">${fmt(hi, 1)}R</text>
+    <text x="${W - P}" y="${y(lo) - 2}" fill="#5b666c" font-size="9.5" font-family="monospace" text-anchor="end">${fmt(lo, 1)}R</text>
   </svg>`;
 }
 

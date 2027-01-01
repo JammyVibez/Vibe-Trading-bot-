@@ -1,0 +1,28 @@
+services:
+  signal-desk:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: signal-desk:latest
+    container_name: signal-desk
+    restart: unless-stopped
+    ports:
+      - "${PORT:-12000}:12000"
+    env_file:
+      - ../.env
+    environment:
+      TZ: UTC
+    volumes:
+      # market-data cache and rendered charts survive container rebuilds
+      - signal-desk-cache:/app/cache
+      - signal-desk-out:/app/out
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:12000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  signal-desk-cache:
+  signal-desk-out:

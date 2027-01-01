@@ -75,6 +75,51 @@ so a profile that loses money says so on the page rather than looking equally tr
 
 API: `/api/scan`, `/api/backtest`, `/api/chart`, `/api/explain`, `/api/costs`, `/api/profiles`.
 
+## Deploy
+
+Three ways, pick one.
+
+**Docker (recommended).** Needs the cache and out volumes so market data and charts
+survive a rebuild:
+
+```bash
+cp .env.example .env          # fill in Telegram / ingest secrets (optional)
+docker compose -f deploy/docker-compose.yml up -d --build
+docker compose -f deploy/docker-compose.yml logs -f
+```
+
+The container has a healthcheck on `/api/health` and `restart: unless-stopped`.
+
+**systemd (VPS).**
+
+```bash
+sudo useradd -r -s /usr/sbin/nologin signaldesk
+sudo mkdir -p /opt/signal-desk && sudo chown signaldesk /opt/signal-desk
+# copy the repo to /opt/signal-desk, create .env there, then:
+sudo cp deploy/signal-desk.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now signal-desk
+```
+
+**No init system (sandboxes, containers, PaaS).** `deploy/run.sh` is a supervisor that
+restarts the engine on crash with a capped backoff:
+
+```bash
+./deploy/run.sh                 # foreground
+setsid nohup ./deploy/run.sh > logs/supervisor.log 2>&1 < /dev/null &
+```
+
+Environment:
+
+| variable | purpose |
+|---|---|
+| `PORT` | listen port, default 12000 |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | enable signal push |
+| `INGEST_TOKEN` | shared secret for `POST /api/ingest` from the MT5 bridge |
+| `MT5_SERVER_UTC_OFFSET` | broker server timezone, used by the bridge only |
+
+The engine has no database. State is `cache/` (market data, self-healing) and `out/`
+(charts, signal JSON). Both can be deleted at any time; the next scan refetches.
+
 ## Brokers: MetaTrader 5 and Deriv
 
 **MT5.** The `MetaTrader5` package is Windows-only and needs a logged-in terminal, so it
